@@ -1,0 +1,74 @@
+<script>
+/* Smooth mouse-wheel zoom for every plotly chart.
+   - Zooms toward the cursor on both axes.
+   - Can't zoom out past the full view, and once a chart is fully zoomed out
+     the wheel scrolls the page again, so you never get stuck on a chart. */
+(function () {
+  var SPEED = 0.0016;     // zoom sensitivity
+  var MIN_FRAC = 0.04;    // deepest zoom = 4% of the full range
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  function zoomAxis(r, base, frac, f) {
+    var span = r[1] - r[0];
+    var bspan = base[1] - base[0];
+    var sign = bspan < 0 ? -1 : 1;
+    var babs = Math.abs(bspan);
+    var nabs = clamp(Math.abs(span) * f, babs * MIN_FRAC, babs);
+    var nspan = sign * nabs;
+    var anchor = r[0] + frac * span;
+    var n0 = anchor - frac * nspan;
+    var n1 = n0 + nspan;
+    var lo = Math.min(base[0], base[1]), hi = Math.max(base[0], base[1]);
+    var nlo = Math.min(n0, n1), nhi = Math.max(n0, n1), shift = 0;
+    if (nlo < lo) shift = lo - nlo;
+    if (nhi + shift > hi) shift = hi - nhi;
+    return { range: [n0 + shift, n1 + shift], full: nabs >= babs * 0.999 };
+  }
+
+  document.addEventListener('wheel', function (e) {
+    try {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      var gd = t.closest('.js-plotly-plot');
+      if (!gd || t.closest('.modebar') || typeof Plotly === 'undefined') return;
+
+      var fl = gd._fullLayout;
+      if (!fl || !fl.xaxis || !fl.yaxis) return;
+      var xa = fl.xaxis, ya = fl.yaxis;
+      if (!xa.range || !ya.range) return;
+
+      var svg = gd.querySelector('.main-svg');
+      if (!svg) return;
+      var box = svg.getBoundingClientRect();
+
+      var dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 16;
+      else if (e.deltaMode === 2) dy *= 100;
+      dy = clamp(dy, -120, 120);
+      if (!dy) return;
+      var f = Math.exp(dy * SPEED);          // >1 zoom out, <1 zoom in
+
+      // Remember the "full view" range (refreshed whenever the chart is auto-ranged)
+      var b = gd.__zbase = gd.__zbase || {};
+      if (!b.x || xa.autorange) b.x = xa.range.slice();
+      if (!b.y || ya.autorange) b.y = ya.range.slice();
+
+      var fx = clamp((e.clientX - box.left - xa._offset) / xa._length, 0, 1);
+      var fy = clamp(1 - (e.clientY - box.top - ya._offset) / ya._length, 0, 1);
+
+      var nx = zoomAxis(xa.range, b.x, fx, f);
+      var ny = zoomAxis(ya.range, b.y, fy, f);
+
+      // Already fully zoomed out and still scrolling out: let the page scroll.
+      var atFull = Math.abs(xa.range[1] - xa.range[0]) >= Math.abs(b.x[1] - b.x[0]) * 0.999 &&
+                   Math.abs(ya.range[1] - ya.range[0]) >= Math.abs(b.y[1] - b.y[0]) * 0.999;
+      if (f > 1 && atFull) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      Plotly.relayout(gd, { 'xaxis.range': nx.range, 'yaxis.range': ny.range });
+    } catch (err) { /* never break the page */ }
+  }, { passive: false, capture: true });
+})();
+</script>

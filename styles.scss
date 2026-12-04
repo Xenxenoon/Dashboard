@@ -1,0 +1,195 @@
+/*-- scss:defaults --*/
+$font-family-sans-serif: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", Inter, "Helvetica Neue", Helvetica, Arial, sans-serif !default;
+$body-bg: #f5f5f7 !default;
+$body-color: #1d1d1f !default;
+$primary: #007aff !default;
+$link-color: #007aff !default;
+$navbar-bg: #ffffff !default;
+$navbar-fg: #1d1d1f !default;
+$navbar-hover-color: #1d1d1f !default;
+$border-radius: 12px !default;
+
+/*-- scss:rules --*/
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+body {
+  background: #f5f5f7;
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.01em;
+}
+
+/* ---------- Navbar: frosted glass ---------- */
+.navbar {
+  background: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: none !important;
+}
+.navbar .navbar-title, .navbar .navbar-brand, .navbar-brand {
+  color: #1d1d1f !important;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.navbar .navbar-subtitle, .navbar .navbar-brand .navbar-subtitle {
+  color: #86868b !important;
+  font-weight: 400;
+}
+.navbar .nav-link { color: #1d1d1f !important; }
+
+/* ---------- Cards ---------- */
+.card, .bslib-card {
+  border: 0 !important;
+  border-radius: 20px !important;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 24px rgba(0, 0, 0, 0.05);
+  overflow: hidden;
+}
+.card:has(.plotly), .bslib-card:has(.plotly) { min-height: 340px; }
+
+/* KPI row sits directly on the grey background */
+.card:has(.kpi-grid), .bslib-card:has(.kpi-grid) {
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: visible;
+}
+.card:has(.kpi-grid) .card-body, .bslib-card:has(.kpi-grid) .card-body {
+  padding: 0 !important; overflow: visible;
+}
+
+/* ---------- Sidebar ---------- */
+.sidebar, .bslib-sidebar-layout > .sidebar {
+  background: rgba(255, 255, 255, 0.85) !important;
+  border-right: 1px solid rgba(0, 0, 0, 0.06) !important;
+}
+.side-title {
+  font-size: 22px; font-weight: 700; letter-spacing: -0.03em;
+  margin: 2px 0 14px;
+}
+.control-label, .sidebar label.control-label {
+  font-size: 12px; font-weight: 500; color: #6e6e73;
+  text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px;
+}
+.sidebar .form-group, .sidebar .shiny-input-container { margin-bottom: 16px; }
+
+.sidebar .form-control, .sidebar .selectize-input, .sidebar .form-select {
+  border-radius: 10px; border: 1px solid #d2d2d7; box-shadow: none;
+  background: #fff; font-size: 14px;
+}
+.sidebar .selectize-input.focus, .sidebar .form-select:focus {
+  border-color: #007aff; box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.18);
+}
+.selectize-input .item {
+  background: #e8f1ff !important; color: #0057d9 !important;
+  border-radius: 8px !important; border: 0 !important; font-weight: 500;
+}
+
+/* Segmented control (Apple style) */
+.segmented .shiny-options-group {
+  display: flex; gap: 2px; background: #e8e8ed;
+  padding: 2px; border-radius: 10px;
+}
+.segmented .shiny-options-group > * {
+  flex: 1; margin: 0 !important; padding: 0 !important;
+}
+.segmented label {
+  display: block; margin: 0 !important; padding: 0 !important;
+  cursor: pointer; width: 100%;
+}
+.segmented input[type=radio] {
+  position: absolute; opacity: 0; pointer-events: none;
+}
+.segmented label span {
+  display: block; text-align: center; padding: 6px 0;
+  border-radius: 8px; font-size: 13px; font-weight: 500;
+  color: #1d1d1f; text-transform: none; letter-spacing: 0;
+  transition: all 0.18s ease;
+}
+.segmented input:checked + span {
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+}
+
+/* Switch */
+.sidebar .form-check-input:checked, .sidebar input[type=checkbox]:checked {
+  background-color: #34c759; border-color: #34c759;
+}
+
+/* Pill buttons */
+.pill-row { display: flex; gap: 8px; }
+.pill-row .btn {
+  flex: 1; border-radius: 980px; font-size: 13px; font-weight: 500;
+  padding: 6px 14px; border: 0; transition: all 0.15s ease;
+}
+.pill-row .btn-primary { background: #007aff; color: #fff; }
+.pill-row .btn-primary:hover { background: #0066d6; }
+.pill-row .btn-light { background: #e8e8ed; color: #1d1d1f; }
+.pill-row .btn-light:hover { background: #dcdce1; }
+
+.hint {
+  font-size: 12px; line-height: 1.5; color: #86868b;
+  background: #f5f5f7; border-radius: 12px; padding: 10px 12px;
+}
+
+/* ---------- KPI tiles ---------- */
+.kpi-grid {
+  display: grid; gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  height: 100%;
+}
+.kpi {
+  background: #fff; border-radius: 20px; padding: 16px 20px;
+  border: 2px solid #87ceeb;                       /* sky blue outline */
+  box-shadow: 0 0 0 4px rgba(135, 206, 235, 0.22), /* soft sky-blue halo */
+              0 6px 24px rgba(135, 206, 235, 0.30);
+  display: flex; flex-direction: column; justify-content: center;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.kpi:hover {
+  transform: translateY(-2px);
+  border-color: #5ac8fa;
+  box-shadow: 0 0 0 5px rgba(135, 206, 235, 0.30),
+              0 12px 32px rgba(135, 206, 235, 0.45);
+}
+.kpi-label { font-size: 12px; font-weight: 500; color: #86868b; letter-spacing: 0.02em; }
+.kpi-value {
+  font-size: 30px; font-weight: 700; letter-spacing: -0.03em;
+  line-height: 1.15; margin: 2px 0; color: #1d1d1f;
+}
+.kpi-sub { font-size: 12px; color: #86868b; }
+
+/* ---------- Plotly modebar (zoom controls) ---------- */
+.js-plotly-plot .modebar {
+  background: rgba(255, 255, 255, 0.85) !important;
+  backdrop-filter: blur(12px);
+  border-radius: 12px; padding: 3px 4px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 4px 14px rgba(0, 0, 0, 0.08);
+  top: 44px !important; right: 10px !important;   /* sits on its own row below the title */
+}
+.js-plotly-plot .modebar-group { padding: 0 3px !important; }
+.js-plotly-plot .modebar-btn { padding: 4px 6px !important; border-radius: 8px; }
+.js-plotly-plot .modebar-btn:hover { background: #f0f0f5; }
+.js-plotly-plot .modebar-btn .icon path { fill: #6e6e73 !important; }
+.js-plotly-plot .modebar-btn:hover .icon path,
+.js-plotly-plot .modebar-btn.active .icon path { fill: #007aff !important; }
+.js-plotly-plot .modebar-btn.active { background: #e8f1ff; }
+
+/* ---------- DataTable ---------- */
+table.dataTable { border-collapse: collapse !important; font-size: 13px; }
+table.dataTable thead th {
+  border-bottom: 1px solid #e5e5ea !important; color: #86868b;
+  font-weight: 500; font-size: 12px;
+}
+table.dataTable tbody td { border-top: 1px solid #f2f2f7 !important; padding: 7px 10px; }
+table.dataTable.hover tbody tr:hover { background-color: #f5f9ff !important; }
+.dataTables_wrapper .dataTables_paginate .paginate_button.current {
+  background: #007aff !important; color: #fff !important;
+  border: 0 !important; border-radius: 8px;
+}
+
+/* ---------- About page text ---------- */
+.card-body p, .card-body li { font-size: 14.5px; line-height: 1.65; color: #1d1d1f; }
+.card-body ul { padding-left: 1.2rem; margin-bottom: 0.9rem; }
+.card-body p strong:only-child { font-size: 17px; letter-spacing: -0.02em; }
+.card-body a { overflow-wrap: anywhere; }
+.card-body img { border-radius: 16px; margin-top: 6px; }

@@ -1,0 +1,490 @@
+---
+title: "Regional Trends in Child Poverty in the Philippines"
+subtitle: "Regional estimates for 2015, 2018 and 2021"
+format:
+  dashboard:
+    theme: [cosmo, styles.scss]
+    scrolling: true
+    include-in-header: zoom-scroll.html
+server: shiny
+---
+
+```{r}
+#| context: setup
+library(shiny)
+library(tidyverse)
+library(plotly)
+library(DT)
+library(scales)
+
+# ---- Read & tidy -------------------------------------------------------------
+raw <- read_csv("poor_children.csv", skip = 1, show_col_types = FALSE)
+
+long <- raw |>
+  rename(region = Geolocation) |>
+  mutate(
+    region = region |>
+      str_remove("^\\.+") |>
+      str_remove(" _$") |>
+      str_remove(" (excluding|including) Cotabato City") |>
+      str_squish()
+  ) |>
+  pivot_longer(-region,
+               names_to = c("measure", "year"),
+               names_pattern = "^(.*) (\\d{4})$") |>
+  mutate(
+    year = as.integer(year),
+    measure = recode(measure,
+      "Estimate ('000)"                       = "est",
+      "Coefficient of Variation"              = "cv",
+      "Standard Error"                        = "se",
+      "90% Confidence Interval (Lower Limit)" = "lower",
+      "90% Confidence Interval (Upper Limit)" = "upper")
+  ) |>
+  pivot_wider(names_from = measure, values_from = value) |>
+  mutate(err_up = upper - est, err_dn = est - lower)
+
+nat <- long |> filter(region == "PHILIPPINES")
+reg <- long |> filter(region != "PHILIPPINES")
+
+wide_all <- reg |>
+  select(region, year, est) |>
+  pivot_wider(names_from = year, values_from = est, names_prefix = "y")
+
+region_choices <- sort(unique(reg$region))
+```
+
+# Home
+
+## {.sidebar}
+
+```{r}
+div(class = "side-title", "Explore")
+
+div(class = "segmented",
+    radioButtons("year", "Year",
+                 choices = c(2015, 2018, 2021), selected = 2021, inline = TRUE))
+
+div(class = "segmented",
+    radioButtons("period", "Change period",
+                 choices = c("2015–18" = "2015-2018",
+                             "2018–21" = "2018-2021",
+                             "2015–21" = "2015-2021"),
+                 selected = "2018-2021", inline = TRUE))
+
+selectInput("sort", "Sort bars",
+            choices = c("Highest first" = "high",
+                        "Lowest first"  = "low",
+                        "A to Z"        = "az"))
+
+selectizeInput("regions", "Highlight regions",
+               choices = region_choices, multiple = TRUE,
+               options = list(placeholder = "All regions"))
+
+div(class = "pill-row",
+    actionButton("top5",  "Top 5", class = "btn-primary"),
+    actionButton("reset", "Reset", class = "btn-light"))
+
+br()
+checkboxInput("show_ci", "Show 90% confidence interval", value = TRUE)
+
+div(class = "hint",
+    HTML("<b>Zoom</b>: scroll or use + / − in the toolbar.<br>
+          <b>Pan</b>: drag. <b>Reset</b>: double-click or the home icon.<br>
+          <b>Highlight</b>: click a bar."))
+```
+
+## Row {height=18%}
+
+```{r}
+#| padding: 0px
+uiOutput("kpis")
+```
+
+## Row {height=45%}
+
+### Column {width=50%}
+
+```{r}
+plotlyOutput("bar", height = "100%")
+```
+
+### Column {width=50%}
+
+```{r}
+plotlyOutput("trend", height = "100%")
+```
+
+## Row {height=45%}
+
+### Column {width=50%}
+
+```{r}
+plotlyOutput("change", height = "100%")
+```
+
+### Column {width=50%}
+
+```{r}
+DTOutput("tbl")
+```
+
+```{r}
+#| context: server
+
+# ---- Reactives ---------------------------------------------------------------
+yr  <- reactive(as.integer(input$year))
+per <- reactive(as.integer(strsplit(input$period, "-")[[1]]))
+
+chg_df <- reactive({
+  p <- per()
+  wide_all |>
+    mutate(
+      from = .data[[paste0("y", p[1])]],
+      to   = .data[[paste0("y", p[2])]],
+      chg  = to - from,
+      pct  = chg / from * 100
+    )
+})
+
+# ---- Interactions ------------------------------------------------------------
+toggle_region <- function(r) {
+  cur <- input$regions
+  new <- if (r %in% cur) setdiff(cur, r) else c(cur, r)
+  updateSelectizeInput(session, "regions", selected = new)
+}
+
+get_clicked <- function(ev) {
+  r <- if (!is.null(ev$customdata)) ev$customdata else ev$y
+  as.character(unlist(r))[1]
+}
+
+observeEvent(event_data("plotly_click", source = "bar", priority = "event"), {
+  toggle_region(get_clicked(event_data("plotly_click", source = "bar")))
+})
+
+observeEvent(event_data("plotly_click", source = "chg", priority = "event"), {
+  toggle_region(get_clicked(event_data("plotly_click", source = "chg")))
+})
+
+observeEvent(input$reset, {
+  updateSelectizeInput(session, "regions", selected = character(0))
+})
+
+observeEvent(input$top5, {
+  top <- reg |> filter(year == yr()) |> slice_max(est, n = 5)
+  updateSelectizeInput(session, "regions", selected = top$region)
+})
+
+# ---- Look & feel helpers -----------------------------------------------------
+apple_font <- '-apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Helvetica Neue", Arial, sans-serif'
+blue <- "#007AFF"; red <- "#FF3B30"; green <- "#34C759"; grey <- "#D1D1D6"
+apple_pal <- c("#007AFF", "#FF9500", "#34C759", "#AF52DE", "#FF2D55",
+               "#5AC8FA", "#FFCC00", "#5856D6", "#A2845E", "#30B0C7")
+
+ax <- function(...) {
+  modifyList(list(title = "", gridcolor = "#ececf0", zeroline = FALSE,
+                  showline = FALSE, ticks = "",
+                  tickfont = list(color = "#86868b", size = 11)),
+             list(...))
+}
+
+# Title, fonts, transparent background, pan by default
+apple_layout <- function(p, title, xaxis, yaxis, uirev, margin, ...) {
+  layout(p,
+    title = list(text = paste0("<b>", title, "</b>"), x = 0.02, xanchor = "left",
+                 y = 0.985, yanchor = "top", yref = "container",
+                 pad = list(t = 12),
+                 font = list(size = 15, color = "#1d1d1f")),
+    font = list(family = apple_font, color = "#6e6e73", size = 12),
+    paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)",
+    hoverlabel = list(bgcolor = "white", bordercolor = "#d2d2d7",
+                      font = list(family = apple_font, color = "#1d1d1f")),
+    dragmode = "pan",
+    uirevision = uirev,          # keeps your zoom when you click or filter
+    margin = margin, xaxis = xaxis, yaxis = yaxis, ...
+  )
+}
+
+# Always-visible, minimal zoom toolbar + scroll-to-zoom
+zoom_controls <- function(p) {
+  config(p,
+    displaylogo = FALSE, responsive = TRUE, scrollZoom = FALSE,  # wheel zoom handled by zoom-scroll.html
+    displayModeBar = TRUE,
+    modeBarButtons = list(
+      list("pan2d", "zoom2d"),
+      list("zoomIn2d", "zoomOut2d", "resetScale2d")
+    ))
+}
+
+kpi <- function(label, value, sub, color = NULL) {
+  div(class = "kpi",
+      div(class = "kpi-label", label),
+      div(class = "kpi-value", style = if (!is.null(color)) paste0("color:", color), value),
+      div(class = "kpi-sub", sub))
+}
+
+# ---- KPIs --------------------------------------------------------------------
+output$kpis <- renderUI({
+  y   <- yr()
+  p   <- per()
+  sel <- input$regions
+
+  n_y    <- nat |> filter(year == y)
+  n_from <- nat$est[nat$year == p[1]]
+  n_to   <- nat$est[nat$year == p[2]]
+  n_pct  <- (n_to - n_from) / n_from * 100
+  d      <- chg_df()
+
+  if (length(sel) == 0) {
+    top  <- reg |> filter(year == y) |> slice_max(est, n = 1)
+    box4 <- kpi(paste0("Most poor children · ", y), top$region,
+                paste0(comma(round(top$est)), " thousand children"))
+  } else {
+    s <- reg |> filter(year == y, region %in% sel) |> summarise(t = sum(est)) |> pull(t)
+    box4 <- kpi(paste0("Highlighted · ", length(sel),
+                       ifelse(length(sel) == 1, " region", " regions")),
+                percent(s / n_y$est, accuracy = 0.1),
+                paste0("of the national total (", comma(round(s)), "k)"),
+                color = blue)
+  }
+
+  div(class = "kpi-grid",
+    kpi(paste0("Poor children · ", y),
+        paste0(round(n_y$est / 1000, 2), " million"),
+        paste0("90% CI ", round(n_y$lower / 1000, 2), " – ",
+               round(n_y$upper / 1000, 2), " million")),
+    kpi(paste0("National change · ", p[1], " → ", p[2]),
+        sprintf("%+.1f%%", n_pct),
+        paste0(ifelse(n_to >= n_from, "+", ""), comma(round(n_to - n_from)),
+               " thousand children"),
+        color = if (n_pct >= 0) red else "#248A3D"),
+    kpi("Regions with an increase",
+        paste0(sum(d$chg > 0), " of ", nrow(d)),
+        paste0("between ", p[1], " and ", p[2])),
+    box4
+  )
+})
+
+# ---- Chart 1: bar by region for the chosen year -------------------------------
+output$bar <- renderPlotly({
+  sel <- input$regions
+  d <- reg |> filter(year == yr())
+
+  ord <- switch(input$sort,
+    high = d$region[order(-d$est)],
+    low  = d$region[order(d$est)],
+    az   = sort(d$region))
+  d$region <- factor(d$region, levels = rev(ord))
+
+  d$col <- if (length(sel) == 0) blue
+           else ifelse(d$region %in% sel, blue, grey)
+
+  plot_ly(
+    d, x = ~est, y = ~region, type = "bar", orientation = "h",
+    source = "bar", customdata = ~as.character(region),
+    marker = list(color = d$col),
+    error_x = if (isTRUE(input$show_ci))
+      list(type = "data", symmetric = FALSE,
+           array = d$err_up, arrayminus = d$err_dn,
+           color = "#8e8e93", thickness = 1.2, width = 3) else NULL,
+    hovertemplate = paste0("<b>%{y}</b><br>", yr(),
+                           ": %{x:,.1f}k<extra></extra>")
+  ) |>
+    apple_layout(
+      title = paste0("Poor children by region, ", yr(), " ('000)"),
+      xaxis = ax(), yaxis = ax(showgrid = FALSE),
+      uirev = paste("bar", yr(), input$sort),
+      margin = list(l = 95, r = 15, t = 88, b = 30), bargap = 0.35
+    ) |>
+    zoom_controls() |>
+    event_register("plotly_click")
+})
+
+# ---- Chart 2: trend lines -------------------------------------------------------
+output$trend <- renderPlotly({
+  sel <- input$regions
+  p <- plot_ly()
+
+  if (length(sel) == 0) {
+    p <- p |> add_trace(
+      data = reg, x = ~year, y = ~est, split = ~region, text = ~region,
+      type = "scatter", mode = "lines+markers", showlegend = FALSE,
+      line   = list(color = "rgba(0,122,255,0.45)", width = 1.6, shape = "spline"),
+      marker = list(color = "rgba(0,122,255,0.55)", size = 6),
+      hovertemplate = "<b>%{text}</b><br>%{x}: %{y:,.1f}k<extra></extra>"
+    )
+  } else {
+    pal <- setNames(rep_len(apple_pal, length(sel)), sel)
+    p <- p |>
+      add_trace(
+        data = filter(reg, !region %in% sel),
+        x = ~year, y = ~est, split = ~region, text = ~region,
+        type = "scatter", mode = "lines", showlegend = FALSE,
+        line = list(color = "rgba(199,199,204,0.8)", width = 1, shape = "spline"),
+        hovertemplate = "<b>%{text}</b><br>%{x}: %{y:,.1f}k<extra></extra>"
+      ) |>
+      add_trace(
+        data = filter(reg, region %in% sel),
+        x = ~year, y = ~est, color = ~region, colors = pal,
+        type = "scatter", mode = "lines+markers",
+        line = list(width = 3.5, shape = "spline"), marker = list(size = 10),
+        hovertemplate = "<b>%{fullData.name}</b><br>%{x}: %{y:,.1f}k<extra></extra>"
+      )
+  }
+
+  p |>
+    apple_layout(
+      title = "Trend by region, 2015 to 2021 ('000)",
+      xaxis = ax(tickvals = c(2015, 2018, 2021), range = c(2014.7, 2021.3),
+                 showgrid = FALSE),
+      yaxis = ax(),
+      uirev = "trend",
+      margin = list(l = 55, r = 15, t = 88, b = 45),
+      legend = list(orientation = "h", y = -0.12, font = list(size = 11)),
+      shapes = list(list(type = "line", x0 = yr(), x1 = yr(),
+                         y0 = 0, y1 = 1, yref = "paper",
+                         line = list(color = "#c7c7cc", dash = "dot", width = 1.2)))
+    ) |>
+    zoom_controls()
+})
+
+# ---- Chart 3: change over the chosen period -------------------------------------
+output$change <- renderPlotly({
+  sel <- input$regions
+  p <- per()
+
+  d <- chg_df() |> arrange(chg)
+  d$region <- factor(d$region, levels = d$region)
+
+  base <- ifelse(d$chg >= 0, red, green)
+  d$col <- if (length(sel) == 0) base
+           else ifelse(d$region %in% sel, base, alpha(base, 0.22))
+
+  plot_ly(
+    d, x = ~chg, y = ~region, type = "bar", orientation = "h",
+    source = "chg", customdata = ~as.character(region),
+    marker = list(color = d$col),
+    hovertemplate = "<b>%{y}</b><br>Change: %{x:+,.1f}k<extra></extra>"
+  ) |>
+    apple_layout(
+      title = paste0("Change in poor children, ", p[1], " to ", p[2], " ('000)"),
+      xaxis = ax(zeroline = TRUE, zerolinecolor = "#c7c7cc", zerolinewidth = 1.5),
+      yaxis = ax(showgrid = FALSE),
+      uirev = paste("chg", input$period),
+      margin = list(l = 95, r = 15, t = 88, b = 30), bargap = 0.35
+    ) |>
+    zoom_controls() |>
+    event_register("plotly_click")
+})
+
+# ---- Table -----------------------------------------------------------------------
+output$tbl <- renderDT({
+  sel <- input$regions
+  p <- per()
+
+  tab <- chg_df() |>
+    transmute(Region = region, y2015, y2018, y2021, Change = chg, Pct = pct) |>
+    arrange(desc(.data[[paste0("y", yr())]]))
+
+  dt <- datatable(
+    tab, rownames = FALSE, selection = "none", class = "hover",
+    colnames = c("Region", "2015", "2018", "2021",
+                 paste0("Change ", p[1], "–", p[2]), "% change"),
+    options = list(pageLength = 6, scrollX = TRUE, dom = "tp")
+  ) |>
+    formatRound(c("y2015", "y2018", "y2021", "Change", "Pct"), 1) |>
+    formatStyle("Change", fontWeight = "600",
+                color = styleInterval(0, c("#248A3D", "#FF3B30"))) |>
+    formatStyle("Pct", fontWeight = "600",
+                color = styleInterval(0, c("#248A3D", "#FF3B30")))
+
+  if (length(sel) > 0) {
+    dt <- dt |> formatStyle(
+      "Region", target = "row",
+      backgroundColor = styleEqual(sel, rep("#E8F1FF", length(sel)))
+    )
+  }
+  dt
+})
+```
+
+# About
+
+## Row
+
+**Problem Context**
+
+Many children in the Philippines live in households that struggle to meet their essential requirements. The Philippine Statistics Authority (PSA) identified 10.46 million children (also aged 0-17) in 2021 as being below the poverty line. Children therefore form the second largest sub-sector of the poor after those living in rural areas. Poor childhoods are associated with negative impacts on a child’s diet, health and education – and these can continue into someone’s adult life. Due to regional planning and implementation of both finance and social initiatives, it is vital to understand where poor children are located and to analyse if their poverty has been alleviated or intensified. However, the current PSA data (covering 17 regions, 3 years and 5 indicators) is difficult to interpret and it is not clear which trends are genuine. This dashboard enables analysis of the number of poor children, identifies regions with the greatest levels of child poverty and demonstrates which regions have seen improvements or deteriorations in their child poverty position between 2015, 2018 and 2021.
+
+## Row
+
+**Analytical Insights**
+
+*National trend*
+
+- Poor children fell 28% from 2015 to 2018, then rose 12% by 2021.
+- The 2015–2018 improvement was almost universal: 16 of 17 regions fell, 14 of them significantly.
+- The 2018–2021 reversal was also widespread: 11 of 17 regions rose, 10 of them significantly.
+
+*Geography*
+
+- Regions VII, IV-A and III account for about 85% of the increase between 2018 and 2021.
+- Four regions hold about 37% of all poor children in 2021, and Region V has been second-largest in all three years.
+- Luzon rose 31% and Visayas 23% between 2018 and 2021 while Mindanao fell 8%, so Luzon now has the largest share.
+
+*Outliers*
+
+- BARMM was the only region that didn't improve in 2015–2018, then had the largest drop (−32%) in 2018–2021.
+- Eight regions are still significantly below their 2015 levels, and only Region III is above it (within sampling error).
+
+*Reading the numbers*
+
+- Only BARMM and CAR fell significantly between 2018 and 2021.
+- The 2021 estimates are more precise than the 2015 ones (largest coefficient of variation 7.6% versus 14.7%).
+
+## Row
+
+**Recommendations**
+
+*Target by volume.* Region VII, Region V, BARMM, Region IV-A, Region VI and Region III hold about 52% of all poor children in 2021. Give them priority for cash transfers, school feeding and child nutrition and health services.
+
+*Prepare shock-responsive support.* Region III, Region VII, NCR, Region IV-A, MIMAROPA and Region I all rose by 41% or more between 2018 and 2021. Keep household registries up to date and plan in advance how to scale up cash assistance quickly.
+
+*Study and sustain BARMM's improvement.* Poor children there fell 32% but still number about 919 thousand.
+
+*Don't overlook urban areas.* NCR, Region III and Region IV-A hold nearly 1.94 million poor children (about 19%).
+
+*Make progress measurable.* Publish child poverty rates, provincial breakdowns and more frequent estimates, and keep the dashboard updated.
+
+## Row
+
+**Data Source**
+
+The study uses secondary data from the Philippine Statistics Authority (PSA), specifically Table 2a: Magnitude of Poor Children, by Region: 2015, 2018, and 2021. The dataset contains regional estimates of poor children, including their magnitude, coefficient of variation, standard error, and 90% confidence intervals. These data serve as the basis for analyzing and comparing child poverty across Philippine regions over the three selected years.
+
+Philippine Statistics Authority. (2023, March 24). Table 2a. Magnitude of poor children, by region: 2015, 2018, and 2021. OpenSTAT. <https://openstat.psa.gov.ph/PXWeb/pxweb/en/DB/DB__1F__BS/0041F3DB02A.px/?rxid=9bbfe96f-ace2-4f0b-a6df-50604db52e5e>
+
+## Row
+
+### {width=33.3%}
+
+**Created by**
+
+Bitco
+
+![](image/person2.png){width=120}
+
+### {width=33.3%}
+
+&nbsp;
+
+Capuyan
+
+### {width=33.3%}
+
+&nbsp;
+
+Albenio
+
+![](image/person1.jfif){width=120}
